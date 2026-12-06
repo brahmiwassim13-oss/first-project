@@ -434,31 +434,46 @@ export function buildSampleRtdBuffer() {
   const rv6Names = enc.encode(
     "\0\0IPE 300\0HEA 240\0HEB 200\0RHS 120x60x5\0S355\0C25/30\0EN 1993-1-1 (Eurocode 3)\0Dead Load (G)\0Live Load (Q)\0Wind +X\0"
   );
-  const rv6Padded = new Uint8Array(Math.max(4096, Math.ceil(rv6Names.length / SECTOR) * SECTOR));
-  rv6Padded.set(rv6Names, 0);
 
   const sumBytes = buildSummaryStream();
-  const sumPadded = new Uint8Array(4096);
-  sumPadded.set(sumBytes, 0);
-
   const bmp = buildPreviewBmp();
 
-  // Layout sectors:
+  // Pack small streams (< 4096B) into Root MiniStream (64B mini-sectors)
+  const MINI_SEC = 64;
+  const sumMiniSecs = Math.ceil(sumBytes.length / MINI_SEC);
+  const rv6MiniSecs = Math.ceil(rv6Names.length / MINI_SEC);
+  const totalMiniSecs = sumMiniSecs + rv6MiniSecs;
+
+  const miniStreamBytes = new Uint8Array(Math.ceil((totalMiniSecs * MINI_SEC) / SECTOR) * SECTOR);
+  miniStreamBytes.set(sumBytes, 0);
+  miniStreamBytes.set(rv6Names, sumMiniSecs * MINI_SEC);
+
+  const miniFatBytes = new Uint8Array(SECTOR);
+  const miniFatDv = new DataView(miniFatBytes.buffer);
+  for (let i = 0; i < 128; i++) miniFatDv.setUint32(i * 4, FREESECT, true);
+  for (let i = 0; i < sumMiniSecs; i++) {
+    miniFatDv.setUint32(i * 4, i === sumMiniSecs - 1 ? ENDOFCHAIN : i + 1, true);
+  }
+  for (let i = 0; i < rv6MiniSecs; i++) {
+    const idx = sumMiniSecs + i;
+    miniFatDv.setUint32(idx * 4, i === rv6MiniSecs - 1 ? ENDOFCHAIN : idx + 1, true);
+  }
+
+  // Layout 512B sectors:
   // Sec 0: FAT
   // Sec 1: Directory (4 entries = 512B)
-  // Sec 2..9: SummaryInformation (4096B = 8 sectors, avoids MiniFAT complexity)
-  // Sec 10..: RobotPreviewImage
-  // Next..: RV6LSTNAM.SBI
-  const sumSecs = sumPadded.length / SECTOR;
+  // Sec 2: MiniFAT (1 sector)
+  // Sec 3..: Root MiniStream (holds SummaryInformation & RV6LSTNAM.SBI)
+  // Next..: RobotPreviewImage (>= 4096B so it lives in main FAT)
+  const miniStreamSecs = miniStreamBytes.length / SECTOR;
   const bmpSecs = bmp.padded.length / SECTOR;
-  const rv6Secs = rv6Padded.length / SECTOR;
 
   const fatSec = 0;
   const dirSec = 1;
-  const sumStart = 2;
-  const bmpStart = sumStart + sumSecs;
-  const rv6Start = bmpStart + bmpSecs;
-  const totalDataSectors = rv6Start + rv6Secs;
+  const miniFatSec = 2;
+  const miniStreamStart = 3;
+  const bmpStart = miniStreamStart + miniStreamSecs;
+  const totalDataSectors = bmpStart + bmpSecs;
 
   const totalFileSize = (1 + totalDataSectors) * SECTOR;
   const out = new Uint8Array(totalFileSize);
@@ -474,7 +489,8 @@ export function buildSampleRtdBuffer() {
   dv.setUint32(0x2c, 1, true); // 1 FAT sector
   dv.setUint32(0x30, dirSec, true);
   dv.setUint32(0x38, 4096, true);
-  dv.setUint32(0x3c, ENDOFCHAIN, true);
+  dv.setUint32(0x3c, miniFatSec, true);
+  dv.setUint32(0x40, 1, true); // 1 MiniFAT sector
   dv.setUint32(0x44, ENDOFCHAIN, true);
   for (let i = 0; i < 109; i++) {
     dv.setUint32(0x4c + i * 4, i === 0 ? fatSec : FREESECT, true);
@@ -485,6 +501,7 @@ export function buildSampleRtdBuffer() {
   for (let i = 0; i < 128; i++) dv.setUint32(fatOff + i * 4, FREESECT, true);
   dv.setUint32(fatOff + fatSec * 4, FATSECT, true);
   dv.setUint32(fatOff + dirSec * 4, ENDOFCHAIN, true);
+  dv.setUint32(fatOff + miniFatSec * 4, ENDOFCHAIN, true);
 
   const linkChain = (start, count) => {
     for (let i = 0; i < count; i++) {
@@ -495,9 +512,8 @@ export function buildSampleRtdBuffer() {
       );
     }
   };
-  linkChain(sumStart, sumSecs);
+  linkChain(miniStreamStart, miniStreamSecs);
   linkChain(bmpStart, bmpSecs);
-  linkChain(rv6Start, rv6Secs);
 
   // Directory helper
   const dirOff = (1 + dirSec) * SECTOR;
@@ -515,15 +531,15 @@ export function buildSampleRtdBuffer() {
     dv.setUint32(base + 0x78, size, true);
   };
 
-  writeDirEntry(0, "Root Entry", 5, NOSTREAM, NOSTREAM, 1, ENDOFCHAIN, 0);
-  writeDirEntry(1, "\x05SummaryInformation", 2, NOSTREAM, 2, NOSTREAM, sumStart, sumBytes.length);
+  writeDirEntry(0, "Root Entry", 5, NOSTREAM, NOSTREAM, 1, miniStreamStart, totalMiniSecs * MINI_SEC);
+  writeDirEntry(1, "\x05SummaryInformation", 2, NOSTREAM, 2, NOSTREAM, 0, sumBytes.length);
   writeDirEntry(2, "RobotPreviewImage", 2, NOSTREAM, 3, NOSTREAM, bmpStart, bmp.raw.length);
-  writeDirEntry(3, "RV6LSTNAM.SBI", 2, NOSTREAM, NOSTREAM, NOSTREAM, rv6Start, rv6Names.length);
+  writeDirEntry(3, "RV6LSTNAM.SBI", 2, NOSTREAM, NOSTREAM, NOSTREAM, sumMiniSecs, rv6Names.length);
 
   // Copy stream data
-  out.set(sumPadded, (1 + sumStart) * SECTOR);
+  out.set(miniFatBytes, (1 + miniFatSec) * SECTOR);
+  out.set(miniStreamBytes, (1 + miniStreamStart) * SECTOR);
   out.set(bmp.padded, (1 + bmpStart) * SECTOR);
-  out.set(rv6Padded, (1 + rv6Start) * SECTOR);
 
   return out.buffer;
 }

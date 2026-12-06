@@ -3,13 +3,13 @@
  */
 
 export function parseDxfText(text, fileName = "model.dxf") {
+  // Check for binary DXF before line-count validation
+  if (text.startsWith("AutoCAD Binary DXF")) {
+    throw new Error("Binary DXF is not supported yet. Please export as ASCII DXF from Robot 2024.");
+  }
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   if (lines.length < 4) {
     throw new Error("DXF file is empty or invalid.");
-  }
-  // Check for binary DXF
-  if (lines[0].startsWith("AutoCAD Binary DXF")) {
-    throw new Error("Binary DXF is not supported yet. Please export as ASCII DXF from Robot 2024.");
   }
 
   const pairs = [];
