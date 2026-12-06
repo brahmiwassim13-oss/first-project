@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0b111a" />
+  <title>RobotView Mobile — Autodesk Robot 2024 File Viewer</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">R24</div>
+        <div class="brand-text">
+          <h1>RobotView</h1>
+          <span id="fileStatus" class="file-status">Autodesk Robot 2024 Mobile Viewer</span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnSamples" class="btn btn-ghost btn-sm" type="button" title="Load sample structural model">Samples</button>
+        <button id="btnOpenFile" class="btn btn-primary btn-sm" type="button">Open File</button>
+        <input id="fileInput" type="file" hidden />
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Empty / Welcome Dropzone State -->
+      <section id="welcomeScreen" class="welcome-screen">
+        <div class="welcome-card">
+          <div class="drop-zone" id="dropZone">
+            <div class="drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+                <path d="M12 12l8-4.5" />
+                <path d="M12 12v9" />
+                <path d="M12 12L4 7.5" />
+              </svg>
+            </div>
+            <h2>Open Robot 2024 Files on Phone</h2>
+            <p class="subtitle">
+              100% private on-device viewer. Your structural models never leave your phone.
+            </p>
+            <button id="btnHeroPick" class="btn btn-primary btn-lg" type="button">
+              Choose File from Phone
+            </button>
+            <p class="hint">Supports iCloud Drive, Files, Google Drive &amp; local storage</p>
+          </div>
+
+          <div class="format-grid">
+            <div class="format-chip">
+              <span class="ext ext-rtd">.RTD</span>
+              <div>
+                <strong>Robot 2024 Project</strong>
+                <small>Metadata, thumbnail preview, sections, materials &amp; OLE streams</small>
+              </div>
+            </div>
+            <div class="format-chip">
+              <span class="ext ext-str">.STR</span>
+              <div>
+                <strong>Robot Text Structure</strong>
+                <small>Full 3D interactive bars, nodes, supports &amp; sections</small>
+              </div>
+            </div>
+            <div class="format-chip">
+              <span class="ext ext-ifc">.IFC</span>
+              <div>
+                <strong>BIM / Analytical IFC</strong>
+                <small>Beams, columns, slabs, walls &amp; structural members in 3D</small>
+              </div>
+            </div>
+            <div class="format-chip">
+              <span class="ext ext-dxf">.DXF / .OBJ</span>
+              <div>
+                <strong>CAD / 3D Exports</strong>
+                <small>3D wireframe, faces, layers &amp; mesh geometry</small>
+              </div>
+            </div>
+          </div>
+
+          <div class="demo-row">
+            <span class="demo-label">Try a built-in model:</span>
+            <div class="demo-buttons">
+              <button class="btn btn-secondary btn-sm" data-sample="portal" type="button">Steel Portal (.STR)</button>
+              <button class="btn btn-secondary btn-sm" data-sample="tower" type="button">3D Braced Tower (.STR)</button>
+              <button class="btn btn-secondary btn-sm" data-sample="rtd" type="button">Sample Project (.RTD)</button>
+            </div>
+          </div>
+
+          <details class="export-guide">
+            <summary>How to export full 3D from Robot 2024 on PC</summary>
+            <ul>
+              <li><strong>Best for BIM + 3D:</strong> <code>File &rarr; Export &rarr; IFC</code> (<code>.ifc</code>)</li>
+              <li><strong>Best for Wireframe/Grid:</strong> <code>File &rarr; Export &rarr; DXF</code> (<code>.dxf</code>)</li>
+              <li><strong>Best for Frame Models:</strong> <code>File &rarr; Save As &rarr; Robot Text (*.str)</code></li>
+              <li><strong>Direct <code>.rtd</code> on phone:</strong> Opens project metadata, preview thumbnail, section/material lists &amp; internal streams directly without a PC.</li>
+            </ul>
+          </details>
+        </div>
+      </section>
+
+      <!-- 3D Model Viewer Mode (for .STR, .DXF, .IFC, .OBJ) -->
+      <section id="viewer3dScreen" class="viewer-screen hidden">
+        <canvas id="canvas3d" class="canvas3d"></canvas>
+
+        <!-- Floating HUD Stats -->
+        <div class="hud-top">
+          <div id="modelSummaryPill" class="hud-pill">0 nodes · 0 members</div>
+          <button id="btnModelInfo" class="hud-pill hud-btn" type="button">Details</button>
+        </div>
+
+        <!-- Floating Right View Presets -->
+        <div class="view-presets" aria-label="Camera views">
+          <button class="preset-btn" data-view="iso" type="button">ISO</button>
+          <button class="preset-btn" data-view="top" type="button">TOP</button>
+          <button class="preset-btn" data-view="front" type="button">FRONT</button>
+          <button class="preset-btn" data-view="right" type="button">SIDE</button>
+          <button class="preset-btn" data-view="fit" type="button" title="Fit to screen">FIT</button>
+        </div>
+
+        <!-- Floating Bottom Display Controls -->
+        <div class="hud-controls">
+          <button id="toggleNodes" class="ctrl-chip active" type="button">Nodes</button>
+          <button id="toggleLabels" class="ctrl-chip" type="button">IDs</button>
+          <button id="toggleSupports" class="ctrl-chip active" type="button">Supports</button>
+          <button id="toggleGrid" class="ctrl-chip active" type="button">Grid</button>
+          <button id="cycleColorMode" class="ctrl-chip" type="button">Color: Group</button>
+        </div>
+
+        <!-- Tap Selection Inspector -->
+        <div id="selectionBar" class="selection-bar hidden">
+          <div class="selection-content">
+            <span id="selectionTitle" class="selection-title">Member #1</span>
+            <span id="selectionMeta" class="selection-meta">IPE 300 · L = 6.00 m</span>
+          </div>
+          <button id="btnClearSelection" class="btn-icon" type="button" aria-label="Clear selection">&times;</button>
+        </div>
+      </section>
+
+      <!-- RTD Inspector Mode (for .RTD OLE Compound Files) -->
+      <section id="rtdScreen" class="rtd-screen hidden">
+        <div class="rtd-tabs" role="tablist">
+          <button class="rtd-tab active" data-tab="overview" type="button">Overview</button>
+          <button class="rtd-tab" data-tab="engineering" type="button">Sections &amp; Data</button>
+          <button class="rtd-tab" data-tab="streams" type="button">OLE Streams</button>
+        </div>
+
+        <div id="rtdTabOverview" class="rtd-panel">
+          <div id="rtdNotice" class="info-banner"></div>
+          <div class="rtd-grid">
+            <div class="card preview-card">
+              <h3>Model Preview Thumbnail</h3>
+              <div id="rtdPreviewBox" class="preview-box">
+                <span class="muted">Searching for embedded preview...</span>
+              </div>
+            </div>
+            <div class="card">
+              <h3>Project Metadata</h3>
+              <dl id="rtdMetadataList" class="meta-list"></dl>
+            </div>
+          </div>
+        </div>
+
+        <div id="rtdTabEngineering" class="rtd-panel hidden">
+          <div class="card">
+            <div class="card-header-row">
+              <h3>Extracted Structural Tokens</h3>
+              <input id="tokenSearch" class="search-input" type="search" placeholder="Filter sections, materials, loads..." />
+            </div>
+            <p class="muted small-note">
+              Strings extracted from Robot binary streams (<code>RV6LSTNAM</code>, <code>RV6STR</code>, <code>RV6LST</code>).
+            </p>
+            <div id="rtdTokenGroups" class="token-groups"></div>
+          </div>
+        </div>
+
+        <div id="rtdTabStreams" class="rtd-panel hidden">
+          <div class="card">
+            <div class="card-header-row">
+              <h3>OLE2 Compound File Tree</h3>
+              <span id="streamCountBadge" class="badge">0 streams</span>
+            </div>
+            <div id="rtdStreamList" class="stream-list"></div>
+          </div>
+          <div id="streamInspectorCard" class="card hidden">
+            <div class="card-header-row">
+              <h3 id="inspectorStreamName">Stream Inspector</h3>
+              <button id="btnCloseInspector" class="btn btn-ghost btn-sm" type="button">Close</button>
+            </div>
+            <pre id="streamHexDump" class="hex-dump"></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Model Details Modal / Sheet -->
+    <div id="detailsModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" id="modalBackdrop"></div>
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <h3 id="modalTitle">Model Details</h3>
+          <button id="btnCloseModal" class="btn-icon" type="button" aria-label="Close">&times;</button>
+        </div>
+        <div id="modalBody" class="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- Sample Picker Modal -->
+    <div id="samplesModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" id="samplesBackdrop"></div>
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <h3>Sample Models</h3>
+          <button id="btnCloseSamples" class="btn-icon" type="button" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body sample-list">
+          <button class="sample-item" data-sample="portal" type="button">
+            <strong>Industrial Steel Portal Frame (.STR)</strong>
+            <span>12 nodes · 15 bars · IPE/HEA sections &amp; pinned/fixed supports</span>
+          </button>
+          <button class="sample-item" data-sample="tower" type="button">
+            <strong>3-Story Braced Space Frame (.STR)</strong>
+            <span>16 nodes · 42 bars · Columns, beams &amp; X-bracing</span>
+          </button>
+          <button class="sample-item" data-sample="dxf" type="button">
+            <strong>3D Roof Truss Export (.DXF)</strong>
+            <span>Multi-layer CAD wireframe exported from Robot</span>
+          </button>
+          <button class="sample-item" data-sample="rtd" type="button">
+            <strong>Synthetic Robot Project (.RTD)</strong>
+            <span>Valid OLE2 CFBF container with thumbnail, metadata &amp; RV6 streams</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden" role="status"></div>
+  </div>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>
